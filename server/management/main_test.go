@@ -83,11 +83,15 @@ func freePort(t *testing.T) int {
 func TestRun(t *testing.T) {
 	dbURL := testutil.StartPostgres(t).Pool.Config().ConnString()
 	issuer := fakeIssuer(t)
-	t.Setenv("GOFF_MGMT_DB_URL", "")
-	t.Setenv("GOFF_MGMT_OIDC_CLIENTID", "client")
-	t.Setenv("GOFF_MGMT_OIDC_CLIENTSECRET", "secret")
-	t.Setenv("GOFF_MGMT_OIDC_REDIRECTURL", "http://localhost/auth/callback")
-	t.Setenv("GOFF_MGMT_AUTH_JWTSECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("GOFF_STUDIO_DB_URL", "")
+	t.Setenv("GOFF_STUDIO_OIDC_CLIENTID", "client")
+	t.Setenv("GOFF_STUDIO_OIDC_CLIENTSECRET", "secret")
+	t.Setenv("GOFF_STUDIO_OIDC_REDIRECTURL", "http://localhost/auth/callback")
+	t.Setenv("GOFF_STUDIO_AUTH_JWTSECRET", "0123456789abcdef0123456789abcdef")
+	busy, err := net.Listen("tcp", ":0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = busy.Close() })
+	busyPort := fmt.Sprint(busy.Addr().(*net.TCPAddr).Port)
 
 	tests := []struct {
 		name    string
@@ -105,10 +109,12 @@ func TestRun(t *testing.T) {
 			wantErr: "ping db"},
 		{name: "unreachable issuer", issuer: "http://127.0.0.1:1", args: []string{"--db.url", dbURL},
 			wantErr: "init oidc provider"},
+		{name: "port in use", issuer: issuer, args: []string{"--db.url", dbURL, "--server.port", busyPort},
+			wantErr: "address already in use"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("GOFF_MGMT_OIDC_ISSUER", tt.issuer)
+			t.Setenv("GOFF_STUDIO_OIDC_ISSUER", tt.issuer)
 			err := run(t.Context(), tt.args)
 			if tt.wantErr == "" {
 				assert.NoError(t, err)
@@ -119,14 +125,14 @@ func TestRun(t *testing.T) {
 	}
 
 	t.Run("serves until cancelled", func(t *testing.T) {
-		t.Setenv("GOFF_MGMT_OIDC_ISSUER", issuer)
+		t.Setenv("GOFF_STUDIO_OIDC_ISSUER", issuer)
 		serveUntilHealthy(t, dbURL)
 	})
 
 	// No database or IdP is reachable: a UI-only process must not need them.
 	t.Run("UI only", func(t *testing.T) {
-		t.Setenv("GOFF_MGMT_OIDC_ISSUER", "http://127.0.0.1:1")
-		t.Setenv("GOFF_MGMT_API", "false")
+		t.Setenv("GOFF_STUDIO_OIDC_ISSUER", "http://127.0.0.1:1")
+		t.Setenv("GOFF_STUDIO_API", "false")
 		const unreachableDB = "postgres://x:x@127.0.0.1:1/x"
 		setWebUI(t, fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}})
 		serveUntilHealthy(t, unreachableDB)
@@ -137,7 +143,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("failed migration stops startup", func(t *testing.T) {
-		t.Setenv("GOFF_MGMT_OIDC_ISSUER", issuer)
+		t.Setenv("GOFF_STUDIO_OIDC_ISSUER", issuer)
 		url := testutil.EmptyDatabase(t)
 		conn, err := pgx.Connect(t.Context(), url)
 		require.NoError(t, err)
@@ -154,9 +160,9 @@ func TestRun(t *testing.T) {
 		migrate    string
 		wantSchema bool
 	}{{"", true}, {"false", false}} {
-		t.Run("empty database, GOFF_MGMT_DB_MIGRATE="+tt.migrate, func(t *testing.T) {
-			t.Setenv("GOFF_MGMT_OIDC_ISSUER", issuer)
-			t.Setenv("GOFF_MGMT_DB_MIGRATE", tt.migrate)
+		t.Run("empty database, GOFF_STUDIO_DB_MIGRATE="+tt.migrate, func(t *testing.T) {
+			t.Setenv("GOFF_STUDIO_OIDC_ISSUER", issuer)
+			t.Setenv("GOFF_STUDIO_DB_MIGRATE", tt.migrate)
 			url := testutil.EmptyDatabase(t)
 			serveUntilHealthy(t, url)
 			conn, err := pgx.Connect(t.Context(), url)
@@ -167,16 +173,6 @@ func TestRun(t *testing.T) {
 			assert.Equal(t, tt.wantSchema, hasFlags)
 		})
 	}
-
-	t.Run("port in use", func(t *testing.T) {
-		t.Setenv("GOFF_MGMT_OIDC_ISSUER", issuer)
-		l, err := net.Listen("tcp", ":0")
-		require.NoError(t, err)
-		defer func() { _ = l.Close() }()
-		port := l.Addr().(*net.TCPAddr).Port
-		err = run(t.Context(), []string{"--db.url", dbURL, "--server.port", fmt.Sprint(port)})
-		assert.ErrorContains(t, err, "address already in use")
-	})
 }
 
 // setWebUI swaps the embedded web UI for the rest of the test.
