@@ -53,6 +53,7 @@ var routeCases = []struct {
 }{
 	// Public.
 	{"GET", "/health", anon, "", 200},
+	{"GET", "/ready", anon, "", 200},
 	{"GET", "/auth/login", anon, "", 302},
 	{"GET", "/auth/callback?state=s&code=c", anon, "", 400}, // no state cookie
 	{"POST", "/auth/logout", anon, "", 204},
@@ -91,10 +92,20 @@ var routeCases = []struct {
 	{"GET", "/api/v1/companies/{company}/teams", outsider, "", 403},
 	{"POST", "/api/v1/companies/{company}/teams", companyAdmin, `{"name":"t2","adminEmail":"member@acme.test"}`, 201},
 	{"POST", "/api/v1/companies/{company}/teams", member, `{"name":"t2","adminEmail":"member@acme.test"}`, 403},
-	{"GET", "/api/v1/companies/{company}/relay-proxy-config", companyAdmin, "", 200},
-	{"GET", "/api/v1/companies/{company}/relay-proxy-config", member, "", 403},
-	{"GET", "/api/v1/companies/{company}/relay-proxy-config", outsider, "", 403},
-	{"GET", "/api/v1/companies/00000000-0000-0000-0000-000000000000/relay-proxy-config", superAdmin, "", 404},
+	{"GET", "/api/v1/companies/{company}/relay-proxy-secret", companyAdmin, "", 200},
+	{"GET", "/api/v1/companies/{company}/relay-proxy-secret", member, "", 403},
+	{"GET", "/api/v1/companies/{company}/relay-proxy-secret", outsider, "", 403},
+	{"POST", "/api/v1/companies/{company}/relay-proxy-secret", companyAdmin, "", 200},
+	{"POST", "/api/v1/companies/{company}/relay-proxy-secret", member, "", 403},
+	{"POST", "/api/v1/companies/{company}/relay-proxy-secret", outsider, "", 403},
+	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", companyAdmin, "", 204},
+	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", member, "", 403},
+	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", outsider, "", 403},
+	// Relay proxy routes take the company's secret (see TestRoutesRelayProxy), never a session.
+	{"GET", "/api/v1/relay-proxy/flagsets.json", anon, "", 401},
+	{"GET", "/api/v1/relay-proxy/flagsets.json", superAdmin, "", 401},
+	{"GET", "/api/v1/relay-proxy/flagsets/{flagset}/flags.json", anon, "", 401},
+	{"GET", "/api/v1/relay-proxy/flagsets/{flagset}/flags.json", superAdmin, "", 401},
 
 	// Teams.
 	{"GET", "/api/v1/teams", member, "", 200},
@@ -389,6 +400,7 @@ func routesServer(t *testing.T) (*echo.Echo, *service.AuthService) {
 	issuer = idp.URL
 
 	cfg := config.Config{
+		API:    true,
 		Server: config.ServerConfig{MultiCompany: true},
 		OIDC:   config.OIDCConfig{Issuer: issuer, ClientID: "goff"},
 		Auth:   config.AuthConfig{JWTSecret: strings.Repeat("x", 32), SessionMaxAge: time.Hour, AdminEmails: []string{superAdmin + "@acme.test"}},
@@ -418,6 +430,7 @@ func routesServer(t *testing.T) (*echo.Echo, *service.AuthService) {
 		Audit:      handler.NewAuditHandler(service.NewAuditService(auditRepo, companyRepo)),
 		Onboarding: handler.NewOnboardingHandler(service.NewOnboardingService(companyRepo, userRepo, auditRepo, false)),
 		Config:     handler.NewConfigHandler(cfg),
+		Ready:      db.Pool.Ping,
 	}
 	s := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
 	return api.New(cfg, slog.New(slog.DiscardHandler), h, s), authSvc

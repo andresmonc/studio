@@ -11,6 +11,8 @@ Work in progress; APIs and data model can change freely, no backward-compat shim
 
 ## Commands (run from repo root)
 - `make build` · `make vet` · `make test` (writes `<module>/coverage.out`) · `make lint` · `make tidy`
+- `make snapshot`: GoReleaser (`.goreleaser.yaml`) builds the binaries and images with the web UI embedded
+  (`server/management/webui/dist/`, gitignored except the placeholder). `make build` stays UI-free.
 - New Go module → add it to `ALL_GO_MOD_DIRS` in the `Makefile`.
 - CI (`.github/workflows/server.yml`) runs vet, build, test, lint; all must pass.
 
@@ -37,6 +39,9 @@ Work in progress; APIs and data model can change freely, no backward-compat shim
 
 ## Tests
 - Every change ships with tests; Codecov requires 80% patch coverage.
+- **Test list first.** Search for the tests that already cover each criterion before planning any. Then, for
+  each test you'd add, find the closest existing test and extend it where it already sets up the case; a new
+  test names that closest test and why it can't be extended.
 - Test file next to the code (`foo.go` → `foo_test.go`), assertions with `testify/assert`.
 - Default to table-driven tests: a `tests := []struct{ name string; ...; wantErr bool }` slice looped with
   `t.Run(tt.name, ...)`. Add a case to the table rather than writing a new test function.
@@ -47,6 +52,10 @@ Work in progress; APIs and data model can change freely, no backward-compat shim
   `go test -fuzz=FuzzXxx -fuzztime=30s ./<pkg>`; `make test` replays the seed corpus only.
 - Assert the specific failing field/message, not just `err != nil`.
 - Delete unreachable error paths rather than writing contrived tests for them.
+
+## Code review
+- Review this diff using Google's code review standard. First: does it improve overall code health?
+  Then list blockers and optional nits separately.
 
 ## Commits & PRs
 - Conventional Commits, scoped by area: `feat(server): …`, `fix(server): …`, `test(server): …`, `docs: …`, `chore: …`.
