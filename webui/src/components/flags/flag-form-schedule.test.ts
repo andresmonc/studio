@@ -8,6 +8,7 @@ import {
   newOutcome,
   newScheduleStep,
   reconcileSchedule,
+  replayedForm,
   scheduleStepValid,
   sortedSteps,
   stepResults,
@@ -334,6 +335,62 @@ describe("reconcileSchedule", () => {
       initial: { variation: "yes" },
       end: { variation: undefined },
     });
+  });
+});
+
+describe("scheduled variations and dates", () => {
+  const scheduledOnly: FlagScheduledStep = {
+    date: "2026-03-01T09:00:00.000Z",
+    variations: { c: true },
+    targeting: [{ name: "late", variation: "c" }],
+  };
+
+  it("keeps variations only a step adds when rules change", () => {
+    const form = hydrateForm(base);
+    const step = hydrateSchedule([scheduledOnly], form)[0];
+    const rules = form.rules.slice(1);
+    const [got] = reconcileSchedule([step], rules, new Map(), new Set(), ["on", "off"]);
+    expect(got.kept?.targeting[0].rule.variation).toBe("c");
+  });
+
+  it("renames variation overrides kept in a step", () => {
+    const form = hydrateForm(base);
+    const step = hydrateSchedule([{ date: "2026-03-01T09:00:00.000Z", variations: { on: false } }], form)[0];
+    const [got] = reconcileSchedule([step], form.rules, new Map([["on", "yes"]]), new Set(), ["yes", "off"]);
+    expect(got.kept?.fields.variations).toEqual({ yes: false });
+  });
+
+  it("drops variation overrides of removed variations", () => {
+    const form = hydrateForm(base);
+    const step = hydrateSchedule([{ date: "2026-03-01T09:00:00.000Z", variations: { off: true } }], form)[0];
+    const [got] = reconcileSchedule([step], form.rules, new Map(), new Set(["off"]), ["on"]);
+    expect(got.kept?.fields.variations).toBeUndefined();
+  });
+
+  it("treats a rule as locked once an earlier step makes it progressive", () => {
+    const ramp = { progressiveRollout: { initial: { variation: "off" }, end: { variation: "on" } } };
+    const early = { date: "2026-03-01T09:00:00.000Z", targeting: [{ name: "beta", ...ramp }] };
+    const withEarly = withSchedule([early]);
+    const beta = withEarly.rules[0];
+    const later = { ...newScheduleStep("2026-04-01T09:00"), rules: [{ ruleId: beta.id, outcome: newOutcome("off") }] };
+    const [afterEarly] = stepResults(withEarly, false);
+    expect(scheduleStepValid(later, withEarly, ["on", "off"])).toBe(true);
+    expect(scheduleStepValid(later, replayedForm(afterEarly), ["on", "off"])).toBe(false);
+  });
+
+  it("writes unchanged dates back as stored across the DST repeated hour", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const date = "2026-11-01T06:30:00.000Z";
+      const form = withSchedule([{ date, disable: true }]);
+      expect(buildSchedule(form)[0].date).toBe(date);
+      const edited = { ...form, schedule: [{ ...form.schedule[0], date: "2026-11-02T10:00" }] };
+      expect(buildSchedule(edited)[0].date).toBe(new Date("2026-11-02T10:00").toISOString());
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });
 

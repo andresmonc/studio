@@ -27,6 +27,7 @@ import {
   keepsChanges,
   newScheduleStep,
   schedulable,
+  replayedForm,
   scheduleStepValid,
   sortedSteps,
   stepResults,
@@ -124,8 +125,6 @@ export function ScheduleEditor({
                     before={results[i - 1] ?? start}
                     after={results[i]}
                     variationNames={variationNames}
-                    rules={rules}
-                    defaultOutcome={defaultOutcome}
                     onChange={set}
                     onRemove={() => remove(s.id)}
                   />
@@ -149,8 +148,6 @@ function StepEditor({
   before,
   after,
   variationNames,
-  rules,
-  defaultOutcome,
   onChange,
   onRemove,
 }: {
@@ -160,13 +157,11 @@ function StepEditor({
   before: StepResult;
   after: StepResult;
   variationNames: string[];
-  rules: Rule[];
-  defaultOutcome: Outcome;
   onChange: (s: ScheduleStep) => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(status !== "applied");
-  const invalid = !scheduleStepValid(step, { rules, defaultOutcome }, variationNames);
+  const invalid = !scheduleStepValid(step, replayedForm(before), variationNames);
   const more = keepsChanges(step);
   const turnsOff = step.flagState === "disable";
   const empty =
@@ -182,7 +177,7 @@ function StepEditor({
       from: before.defaultOutcome,
       changed: !!step.defaultOutcome,
       kept: !!step.kept?.defaultRule,
-      ok: schedulable(defaultOutcome),
+      ok: schedulable(before.defaultOutcome),
     },
     ...after.rules.map(({ rule, outcome }, i) => ({
       target: rule.id as Target,
@@ -192,7 +187,7 @@ function StepEditor({
       from: before.rules[i].outcome,
       changed: stored.has(rule.id),
       kept: keptRules.has(rule.id),
-      ok: schedulable(rule.outcome),
+      ok: schedulable(before.rules[i].outcome),
     })),
   ];
   const serve = (target: Target, o: Outcome, from: Outcome) =>

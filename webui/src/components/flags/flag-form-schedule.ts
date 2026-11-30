@@ -105,6 +105,7 @@ export function hydrateSchedule(
   const tracker = splitTracker(form);
   return stepsInDateOrder(raw ?? []).map(({ date, disable, defaultRule, targeting = [], ...fields }) => {
     const step = newScheduleStep(date ? isoToLocalInput(date) : "");
+    if (date) step.stored = { date: step.date, iso: date };
     const kept: KeptStep = { fields, targeting: [] };
     if (disable !== undefined) step.flagState = disable ? "disable" : "enable";
     // A step that turns the flag off shows no serve changes, so it keeps any it has.
@@ -141,6 +142,9 @@ export const keepsChanges = (s: ScheduleStep) =>
   !!s.kept &&
   (Object.keys(s.kept.fields).length > 0 || !!s.kept.defaultRule || s.kept.targeting.length > 0);
 
+const stepIso = (s: ScheduleStep) =>
+  s.stored?.date === s.date ? s.stored.iso : s.date ? new Date(s.date).toISOString() : "";
+
 // buildSchedule assembles scheduledRollout in date order, see the file comment
 // for why a single variation is sometimes written as a 100 / 0 split.
 export function buildSchedule(
@@ -150,7 +154,7 @@ export function buildSchedule(
   const ruleName = new Map(form.rules.map((r) => [r.id, r.name]));
   return sortedSteps(form.schedule).map((s) => {
     const kept = s.kept;
-    const out: FlagScheduledStep = { date: s.date ? new Date(s.date).toISOString() : "", ...kept?.fields };
+    const out: FlagScheduledStep = { date: stepIso(s), ...kept?.fields };
     if (s.flagState !== "unchanged") out.disable = s.flagState === "disable";
     const serves = s.flagState !== "disable";
     if (serves && s.defaultOutcome) out.defaultRule = tracker.emit("default", s.defaultOutcome);
@@ -207,10 +211,21 @@ export function reconcileSchedule(
   const ids = new Set(rules.map((r) => r.id));
   const fix = (o: Outcome) => reconcileOutcome(o, renames, removed, nextNames);
   const names = new Set(nextNames);
+  const scheduled = new Set(steps.flatMap((s) => Object.keys(s.kept?.fields.variations ?? {})));
   const ref = (n?: string) => {
     if (n === undefined || removed.has(n)) return undefined;
     const m = renames.get(n) ?? n;
-    return names.has(m) ? m : undefined;
+    return names.has(m) || scheduled.has(m) ? m : undefined;
+  };
+  const fixFields = (f: KeptStep["fields"]): KeptStep["fields"] => {
+    if (!f.variations) return f;
+    const { variations, ...rest } = f;
+    const next = Object.fromEntries(
+      Object.entries(variations)
+        .filter(([k]) => !removed.has(k))
+        .map(([k, v]) => [renames.get(k) ?? k, v]),
+    );
+    return Object.keys(next).length > 0 ? { ...rest, variations: next } : rest;
   };
   const fixStep = (p?: FlagProgressiveRolloutStep) => p && { ...p, variation: ref(p.variation) };
   const fixKept = (r: FlagRule): FlagRule => ({
@@ -235,6 +250,7 @@ export function reconcileSchedule(
     rules: s.rules.filter((c) => ids.has(c.ruleId)).map((c) => ({ ...c, outcome: fix(c.outcome) })),
     kept: s.kept && {
       ...s.kept,
+      fields: fixFields(s.kept.fields),
       defaultRule: s.kept.defaultRule && fixKept(s.kept.defaultRule),
       targeting: s.kept.targeting
         .filter((k) => k.ruleId === undefined || ids.has(k.ruleId))
@@ -242,6 +258,12 @@ export function reconcileSchedule(
     },
   }));
 }
+
+// replayedForm is the form as a step sees it: each outcome as the earlier steps left it.
+export const replayedForm = (before: Pick<StepResult, "defaultOutcome" | "rules">) => ({
+  defaultOutcome: before.defaultOutcome,
+  rules: before.rules.map(({ rule, outcome }) => ({ ...rule, outcome })),
+});
 
 export type StepResult = {
   off: boolean;

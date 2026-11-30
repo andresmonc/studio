@@ -39,6 +39,8 @@ export type FlagStateChange = "unchanged" | "enable" | "disable";
 export type ScheduleStep = {
   id: number;
   date: string; // local datetime-local string (YYYY-MM-DDTHH:mm)
+  // The stored instant, written back while the date is untouched (a local string can't tell the repeated hour of a DST change apart).
+  stored?: { date: string; iso: string };
   flagState: FlagStateChange;
   defaultOutcome?: Outcome;
   rules: { ruleId: number; outcome: Outcome }[];

@@ -12,7 +12,14 @@ import {
   valueValid,
 } from "./flag-form-helpers";
 import { buildFlagPayload, hydrateForm } from "./flag-form-hydration";
-import { reconcileSchedule, scheduleStepValid } from "./flag-form-schedule";
+import {
+  initialResult,
+  reconcileSchedule,
+  replayedForm,
+  scheduleStepValid,
+  sortedSteps,
+  stepResults,
+} from "./flag-form-schedule";
 import type {
   FlagFormState,
   Outcome,
@@ -146,8 +153,13 @@ export function useFlagForm(payload?: FlagPayload): UseFlagForm {
     );
   const rulesOk = state.rules.every((r) => ruleValid(r, variationNames));
   const defaultOk = outcomeValid(state.defaultOutcome, variationNames);
-  const scheduleOk = state.schedule.every((s) =>
-    scheduleStepValid(s, state, variationNames),
+  const replayed = stepResults(state, false);
+  const scheduleOk = sortedSteps(state.schedule).every((s, i) =>
+    scheduleStepValid(
+      s,
+      replayedForm(replayed[i - 1] ?? initialResult(state, false)),
+      variationNames,
+    ),
   );
   const valid =
     variationsOk && rulesOk && defaultOk && scheduleOk && state.customMetaValid;
