@@ -25,9 +25,10 @@ describe("TargetingCard", () => {
 
   const tests: { name: string; rule: FlagRule; want: string[]; absent?: string[] }[] = [
     {
-      name: "single variation",
-      rule: { name: "beta", query: 'key eq "a"', variation: "off" },
+      name: "single variation, turned on explicitly",
+      rule: { name: "beta", query: 'key eq "a"', variation: "off", disable: false },
       want: ["beta", 'key eq "a"', "off"],
+      absent: ["flag.wizard.ruleOff"],
     },
     {
       name: "percentage split",
@@ -66,20 +67,14 @@ describe("TargetingCard", () => {
       rule: { name: "beta", query: "q", variation: "on", disable: true },
       want: ["beta", "flag.wizard.ruleOff"],
     },
-    {
-      name: "rule turned on explicitly",
-      rule: { name: "beta", query: "q", variation: "on", disable: false },
-      want: ["beta"],
-      absent: ["flag.wizard.ruleOff"],
-    },
   ];
   for (const tt of tests) {
     it(`renders a rule with ${tt.name}`, () => {
       render(<TargetingCard t={t} rules={[tt.rule]} names={names} />);
-      expect(screen.getByText("RULE 1")).toBeInTheDocument();
+      expect(screen.getByText("flag.ruleIndex")).toBeInTheDocument();
       for (const w of tt.want) expect(screen.getByText(w)).toBeInTheDocument();
       for (const a of tt.absent ?? []) expect(screen.queryByText(a)).not.toBeInTheDocument();
-      expect(screen.getByText("IF").closest(".opacity-50") !== null).toBe(!!tt.rule.disable);
+      expect(screen.getByText("flag.ruleIf").closest(".opacity-50") !== null).toBe(!!tt.rule.disable);
     });
   }
 });

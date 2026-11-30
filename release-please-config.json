@@ -19,7 +19,9 @@
       "prerelease-type": "beta",
       "extra-files": [
         { "type": "json", "path": "webui/package.json", "jsonpath": "$.version" },
-        { "type": "generic", "path": "server/management/main.go" }
+        { "type": "generic", "path": "server/management/main.go" },
+        { "type": "generic", "path": "dockerhub-readme.md" },
+        { "type": "generic", "path": "compose.yaml" }
       ]
     }
   }

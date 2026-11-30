@@ -34,6 +34,7 @@ jobs:
         with:
           ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          persist-credentials: true # the last step pushes to the release PR
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -64,16 +65,19 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
           fetch-depth: 0
+          persist-credentials: false
 
+      # No caches when publishing: a poisoned cache from another run would end up in the release artifacts.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/management/go.mod
-          cache-dependency-path: server/management/go.sum
+          cache: false
 
       # pnpm itself comes from corepack, in the GoReleaser before hooks.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+          package-manager-cache: false
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
@@ -97,3 +101,22 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+
+  dockerhub-readme:
+    needs: [release-please, goreleaser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+
+      # Not DOCKERHUB_TOKEN: that org access token can push images but the Hub API login rejects it (401).
+      # This needs a personal access token (read/write/delete) of a user with admin rights on the repository.
+      - uses: ms-jpq/sync-dockerhub-readme@e2991ea1ba48832e73555cdbd5b82f5a2e91ee9b # v1
+        with:
+          username: ${{ secrets.DOCKERHUB_README_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_README_TOKEN }}
+          repository: gofeatureflag/studio
+          readme: ./dockerhub-readme.md
