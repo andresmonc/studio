@@ -9,7 +9,8 @@ let config: UIConfig = { monoCompany: false, defaultTrackEvents: true };
 export async function loadUIConfig(): Promise<void> {
   try {
     const body = await apiFetch<UIConfig>("/config");
-    if (body.data) config = body.data;
+    // Merge so a field missing from the response keeps its default.
+    if (body.data) config = { ...config, ...body.data };
   } catch {
     // keep defaults
   }

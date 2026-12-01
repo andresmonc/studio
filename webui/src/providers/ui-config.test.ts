@@ -11,6 +11,7 @@ describe("ui-config", () => {
     server.use(http.get(configEndpoint, () => HttpResponse.error()));
     await loadUIConfig();
     expect(isMonoCompany()).toBe(false);
+    expect(defaultTrackEvents()).toBe(true);
   });
 
   it("reads monoCompany from /config", async () => {
@@ -21,6 +22,7 @@ describe("ui-config", () => {
     );
     await loadUIConfig();
     expect(isMonoCompany()).toBe(true);
+    expect(defaultTrackEvents()).toBe(true);
   });
 
   it("reads defaultTrackEvents from /config", async () => {
