@@ -36,8 +36,10 @@ export const newScheduleStep = (date: string): ScheduleStep => ({
 });
 
 export function sortedSteps(steps: ScheduleStep[]): ScheduleStep[] {
-  return [...steps].sort((a, b) => dateMs(a.date) - dateMs(b.date));
+  return [...steps].sort((a, b) => stepMs(a) - stepMs(b));
 }
+
+const stepMs = (s: ScheduleStep) => dateMs(stepIso(s));
 
 const dateMs = (d: string | undefined) => (d ? new Date(d).getTime() : Number.NaN);
 
@@ -59,6 +61,11 @@ export type Target = number | "default";
 // splitTracker follows which rules carry a split as steps apply in date order.
 function splitTracker(form: Pick<FlagFormState, "rules" | "defaultOutcome" | "variations">) {
   const names = form.variations.map((v) => v.name);
+  const locked = new Set<Target>(
+    [["default", form.defaultOutcome] as const, ...form.rules.map((r) => [r.id, r.outcome] as const)]
+      .filter(([, o]) => o.mode === "progressive")
+      .map(([k]) => k),
+  );
   const split = new Map<Target, boolean>([
     ["default", form.defaultOutcome.mode === "percentage"],
     ...form.rules.map((r) => [r.id, r.outcome.mode === "percentage"] as const),
@@ -71,7 +78,9 @@ function splitTracker(form: Pick<FlagFormState, "rules" | "defaultOutcome" | "va
     },
     note(key: Target | undefined, rule: FlagRule) {
       if (key !== undefined && rule.percentage) split.set(key, true);
+      if (key !== undefined && rule.progressiveRollout) locked.add(key);
     },
+    locked: (key: Target) => locked.has(key),
   };
 }
 
@@ -111,14 +120,14 @@ export function hydrateSchedule(
     // A step that turns the flag off shows no serve changes, so it keeps any it has.
     const serves = disable !== true;
     if (defaultRule) {
-      step.defaultOutcome = own(defaultRule, "default", tracker, serves && schedulable(form.defaultOutcome));
+      step.defaultOutcome = own(defaultRule, "default", tracker, serves && schedulable(form.defaultOutcome) && !tracker.locked("default"));
       if (!step.defaultOutcome) kept.defaultRule = defaultRule;
     }
     const count = new Map<string, number>();
     for (const r of targeting) count.set(r.name ?? "", (count.get(r.name ?? "") ?? 0) + 1);
     for (const r of targeting) {
       const rule = byName.get(r.name ?? "");
-      const ok = serves && !!rule && count.get(rule.name) === 1 && schedulable(rule.outcome);
+      const ok = serves && !!rule && count.get(rule.name) === 1 && schedulable(rule.outcome) && !tracker.locked(rule.id);
       const outcome = rule && own(r, rule.id, tracker, ok);
       if (rule && outcome) step.rules.push({ ruleId: rule.id, outcome });
       else kept.targeting.push({ ruleId: rule?.id, rule: r });

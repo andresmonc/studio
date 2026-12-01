@@ -378,6 +378,36 @@ describe("scheduled variations and dates", () => {
     expect(scheduleStepValid(later, replayedForm(afterEarly), ["on", "off"])).toBe(false);
   });
 
+  it("keeps a change after an earlier progressive step as kept, so the flag still saves", () => {
+    const ramp = { progressiveRollout: { initial: { variation: "off" }, end: { variation: "on" } } };
+    const form = withSchedule([
+      { date: "2026-03-01T09:00:00.000Z", targeting: [{ name: "beta", ...ramp }] },
+      { date: "2026-04-01T09:00:00.000Z", targeting: [{ name: "beta", variation: "off" }] },
+    ]);
+    expect(form.schedule[1].rules).toEqual([]);
+    expect(form.schedule[1].kept?.targeting).toHaveLength(1);
+    expect(buildSchedule(form)[1].targeting).toEqual([{ name: "beta", variation: "off" }]);
+    expect(form.schedule.every((s) => scheduleStepValid(s, form, ["on", "off"]))).toBe(true);
+  });
+
+  it("orders steps by their stored instant across the DST repeated hour", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const form = withSchedule([
+        { date: "2026-11-01T05:45:00.000Z", disable: true },
+        { date: "2026-11-01T06:30:00.000Z", disable: false },
+      ]);
+      expect(sortedSteps(form.schedule).map((s) => s.stored?.iso)).toEqual([
+        "2026-11-01T05:45:00.000Z",
+        "2026-11-01T06:30:00.000Z",
+      ]);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it("writes unchanged dates back as stored across the DST repeated hour", () => {
     const tz = process.env.TZ;
     process.env.TZ = "America/New_York";
