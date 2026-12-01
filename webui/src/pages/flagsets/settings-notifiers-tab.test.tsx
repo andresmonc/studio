@@ -6,7 +6,9 @@ import type { Notifier } from "@/types/api";
 const h = vi.hoisted(() => ({
   notifiers: [] as unknown,
   isLoading: false,
+  isError: false,
   isPending: false,
+  isFetching: false,
   url: "",
   refetch: vi.fn(),
   mutate: vi.fn(),
@@ -18,7 +20,16 @@ vi.mock("@refinedev/core", () => ({
   useTranslate: () => (key: string) => key,
   useCustom: (args: { url: string }) => {
     h.url = args.url;
-    return { query: { data: { data: h.notifiers }, isLoading: h.isLoading, refetch: h.refetch } };
+    return {
+      query: {
+        // A failed first load has no data at all.
+        data: h.isError ? undefined : { data: h.notifiers },
+        isLoading: h.isLoading,
+        isError: h.isError,
+        isFetching: h.isFetching,
+        refetch: h.refetch,
+      },
+    };
   },
   useCustomMutation: () => ({ mutate: h.mutate, mutation: { isPending: h.isPending } }),
 }));
@@ -30,7 +41,6 @@ vi.mock("sonner", () => ({
 }));
 
 import { NotifiersTab } from "./settings-notifiers-tab";
-import { isHttpUrl } from "./notifier-dialog";
 
 const slack: Notifier = { name: "#flags", kind: "slack", enabled: true, webhookUrl: "https://hooks.slack.com/x" };
 const hook: Notifier = {
@@ -49,7 +59,9 @@ const saved = (n = 0) => (h.mutate.mock.calls[n][0] as { values: { notifiers: No
 beforeEach(() => {
   h.notifiers = [];
   h.isLoading = false;
+  h.isError = false;
   h.isPending = false;
+  h.isFetching = false;
   h.refetch.mockReset();
   h.mutate.mockReset();
   h.toastSuccess.mockReset();
@@ -75,6 +87,31 @@ describe("NotifiersTab list", () => {
       expect(screen.queryByText(T("emptyTitle")) !== null).toBe(!tt.wantLoading);
     });
   }
+
+  // Every save PUTs the whole list: adding to a list that hasn't loaded would
+  // wipe the stored notifiers.
+  const unloaded = [
+    { name: "while loading, the kind cards are disabled", setup: () => (h.isLoading = true), wantCards: 4 },
+    { name: "a failed load shows an error instead of the kind cards", setup: () => (h.isError = true), wantCards: 0 },
+  ];
+  for (const tt of unloaded) {
+    it(tt.name, () => {
+      tt.setup();
+      render(<NotifiersTab flagsetId="fs-1" canManage />);
+      const cards = screen.queryAllByRole("button", { name: T("addKind") });
+      expect(cards).toHaveLength(tt.wantCards);
+      for (const c of cards) expect(c).toBeDisabled();
+      expect(screen.queryByText(T("emptyTitle"))).not.toBeInTheDocument();
+    });
+  }
+
+  it("a failed load can be retried", async () => {
+    h.isError = true;
+    render(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.getByText(T("loadError"))).toBeInTheDocument();
+    await user().click(screen.getByRole("button", { name: "common.retry" }));
+    expect(h.refetch).toHaveBeenCalledOnce();
+  });
 
   it("renders each notifier with its kind, target and state", () => {
     h.notifiers = [slack, hook, { name: "Room", kind: "microsoftteams", enabled: true }];
@@ -102,6 +139,7 @@ describe("NotifiersTab roles", () => {
       render(<NotifiersTab flagsetId="fs-1" canManage={tt.canManage} />);
       expect(screen.queryAllByRole("button", { name: T("addKind") })).toHaveLength(tt.canManage ? 4 : 0);
       expect(screen.queryByRole("button", { name: T("edit") }) !== null).toBe(tt.canManage);
+      expect(screen.queryByRole("button", { name: T("remove") }) !== null).toBe(tt.canManage);
       expect(screen.getByRole("switch").hasAttribute("disabled")).toBe(!tt.canManage);
       expect(screen.queryByText(T("readOnly")) !== null).toBe(!tt.canManage);
     });
@@ -120,6 +158,38 @@ describe("NotifiersTab roles", () => {
 });
 
 describe("NotifiersTab saving", () => {
+  it("a row's remove button removes the notifier once confirmed", async () => {
+    h.notifiers = [slack, hook];
+    const u = user();
+    render(<NotifiersTab flagsetId="fs-1" canManage />);
+    const remove = () => screen.getAllByRole("button", { name: T("remove") })[0];
+    await u.click(remove());
+    const confirm = screen.getByRole("alertdialog");
+    expect(within(confirm).getByText(T("removeTitle"))).toBeInTheDocument();
+    await u.click(within(confirm).getByRole("button", { name: "common.cancel" }));
+    expect(h.mutate).not.toHaveBeenCalled();
+    await u.click(remove());
+    await u.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "common.remove" }));
+    expect(saved()).toEqual([hook]);
+  });
+
+  // A write PUTs the list as shown: until the saved list is back, it would
+  // undo the previous save (a removed notifier coming back).
+  const busy: { name: string; setup: () => void }[] = [
+    { name: "a save in progress", setup: () => (h.isPending = true) },
+    { name: "the list refetching after a save", setup: () => (h.isFetching = true) },
+  ];
+  for (const tt of busy) {
+    it(`the switches, edit and remove buttons wait for ${tt.name}`, () => {
+      h.notifiers = [slack];
+      tt.setup();
+      render(<NotifiersTab flagsetId="fs-1" canManage />);
+      expect(screen.getByRole("button", { name: T("remove") })).toBeDisabled();
+      expect(screen.getByRole("button", { name: T("edit") })).toBeDisabled();
+      expect(screen.getByRole("switch")).toBeDisabled();
+    });
+  }
+
   it("switching a notifier saves the list with it flipped", async () => {
     h.notifiers = [slack, hook];
     render(<NotifiersTab flagsetId="fs-1" canManage />);
@@ -153,7 +223,7 @@ describe("NotifiersTab saving", () => {
   }
 });
 
-describe("NotifierDialog add", () => {
+describe("notifier dialog add", () => {
   // Kind cards come in order: slack, discord, microsoftteams, webhook.
   const addKind = async (u: ReturnType<typeof user>, i: number) => {
     await u.click(screen.getAllByRole("button", { name: T("addKind") })[i]);
@@ -172,9 +242,9 @@ describe("NotifierDialog add", () => {
     const add = within(dialog).getByRole("button", { name: T("add") });
     expect(add).toBeDisabled();
 
-    const url = within(dialog).getByLabelText(T("webhookUrl"));
+    const url = within(dialog).getByLabelText(T("fields.webhookUrl.label"));
     await u.type(url, "not a url");
-    expect(within(dialog).getByText(T("urlInvalid"))).toBeInTheDocument();
+    expect(within(dialog).getByText(T("invalid.url"))).toBeInTheDocument();
     expect(add).toBeDisabled();
 
     await u.clear(url);
@@ -206,12 +276,15 @@ describe("NotifierDialog add", () => {
     const u = user();
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     const dialog = await addKind(u, 3);
-    await u.type(within(dialog).getByLabelText(T("endpointUrl")), "https://x.example/hook");
-    await u.type(within(dialog).getByLabelText(new RegExp(T("secret"))), "k");
-    await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
-    await u.click(within(dialog).getByRole("button", { name: T("addHeader") }));
-    await u.type(within(dialog).getAllByLabelText(T("headerName"))[0], "X-Team");
-    await u.type(within(dialog).getAllByLabelText(T("headerValue"))[0], "web");
+    await u.type(within(dialog).getByLabelText(T("fields.endpointUrl.label")), "https://x.example/hook");
+    const secret = within(dialog).getByLabelText(new RegExp(T("fields.secret.label")));
+    // The browser must not fill in the user's saved Studio password.
+    expect(secret).toHaveAttribute("autocomplete", "new-password");
+    await u.type(secret, "k");
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.add") }));
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.add") }));
+    await u.type(within(dialog).getAllByLabelText(T("fields.headers.name"))[0], "X-Team");
+    await u.type(within(dialog).getAllByLabelText(T("fields.headers.value"))[0], "web");
     await u.click(within(dialog).getByRole("button", { name: T("add") }));
     expect(saved()).toEqual([
       {
@@ -229,7 +302,7 @@ describe("NotifierDialog add", () => {
     const u = user();
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     const dialog = await addKind(u, 3);
-    await u.type(within(dialog).getByLabelText(T("endpointUrl")), "https://x.example/hook");
+    await u.type(within(dialog).getByLabelText(T("fields.endpointUrl.label")), "https://x.example/hook");
     await u.click(within(dialog).getByRole("button", { name: T("add") }));
     expect(saved()).toEqual([
       { name: T("webhook.label"), kind: "webhook", enabled: true, endpointUrl: "https://x.example/hook" },
@@ -237,7 +310,7 @@ describe("NotifierDialog add", () => {
   });
 });
 
-describe("NotifierDialog edit", () => {
+describe("notifier dialog edit", () => {
   const openEdit = async (u: ReturnType<typeof user>, row: number) => {
     render(<NotifiersTab flagsetId="fs-1" canManage />);
     await u.click(screen.getAllByRole("button", { name: T("edit") })[row]);
@@ -248,11 +321,27 @@ describe("NotifierDialog edit", () => {
     h.notifiers = [slack, hook];
     const u = user();
     const dialog = await openEdit(u, 1);
-    expect(within(dialog).getByLabelText(T("endpointUrl"))).toHaveValue("https://audit.example/goff");
-    expect(within(dialog).getAllByLabelText(T("headerName"))[0]).toHaveValue("Authorization");
-    await u.click(within(dialog).getByRole("button", { name: T("removeHeader") }));
+    expect(within(dialog).getByLabelText(T("fields.endpointUrl.label"))).toHaveValue("https://audit.example/goff");
+    expect(within(dialog).getAllByLabelText(T("fields.headers.name"))[0]).toHaveValue("Authorization");
+    await u.click(within(dialog).getByRole("button", { name: T("fields.headers.remove") }));
     await u.click(within(dialog).getByRole("button", { name: T("save") }));
     expect(saved()).toEqual([slack, { name: "Audit", kind: "webhook", enabled: false, endpointUrl: "https://audit.example/goff", secret: "s3cret" }]);
+  });
+
+  it("closes the editor when a refetch drops its row", async () => {
+    h.notifiers = [slack, hook];
+    const u = user();
+    const { rerender } = render(<NotifiersTab flagsetId="fs-1" canManage />);
+    await u.click(screen.getAllByRole("button", { name: T("edit") })[1]);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // Removed meanwhile, here or by another admin.
+    h.notifiers = [slack];
+    rerender(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Back to two rows: the closed editor doesn't reopen on another one.
+    h.notifiers = [slack, hook];
+    rerender(<NotifiersTab flagsetId="fs-1" canManage />);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("removes only once confirmed", async () => {
@@ -277,18 +366,4 @@ describe("NotifierDialog edit", () => {
     await u.clear(within(dialog).getByLabelText(T("name")));
     expect(within(dialog).getByRole("button", { name: T("save") })).toBeDisabled();
   });
-});
-
-describe("isHttpUrl", () => {
-  const tests = [
-    { in: "https://hooks.slack.com/x", want: true },
-    { in: " http://localhost:8080/hook ", want: true },
-    { in: "ftp://x.example", want: false },
-    { in: "hooks.slack.com/x", want: false },
-    { in: "", want: false },
-    { in: undefined, want: false },
-  ];
-  for (const tt of tests) {
-    it(`${JSON.stringify(tt.in)} -> ${tt.want}`, () => expect(isHttpUrl(tt.in)).toBe(tt.want));
-  }
 });

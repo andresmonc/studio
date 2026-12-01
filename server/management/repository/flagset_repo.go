@@ -274,7 +274,7 @@ func (r *FlagsetRepo) ListForRelayProxy(ctx context.Context, companyID string) (
 		SELECT fs.id, fs.name, fs.evaluation_context_enrichment,
 			`+relayProxyCols+`,
 			COALESCE(array_agg(k.api_key ORDER BY k.created_at, k.id) FILTER (WHERE k.api_key IS NOT NULL), '{}') AS api_keys,
-			fs.notifiers
+			fs.notifiers, fs.exporters
 		FROM flagsets fs
 		JOIN teams t ON t.id = fs.team_id
 		LEFT JOIN flagset_api_keys k ON k.flagset_id = fs.id
@@ -318,6 +318,30 @@ func (r *FlagsetRepo) GetNotifiers(ctx context.Context, id string) ([]model.Noti
 func (r *FlagsetRepo) UpdateNotifiers(ctx context.Context, id string, ns []model.Notifier) error {
 	tag, err := r.db.Pool.Exec(ctx, `UPDATE flagsets SET notifiers = $2, updated_at = NOW()
 		WHERE id = $1 AND deleted_at IS NULL`, id, ns)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// GetExporters returns the exporters of a live flagset.
+func (r *FlagsetRepo) GetExporters(ctx context.Context, id string) ([]model.Exporter, error) {
+	es := []model.Exporter{}
+	err := r.db.Pool.QueryRow(ctx,
+		`SELECT exporters FROM flagsets WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&es)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
+	return es, err
+}
+
+// UpdateExporters replaces the exporters of a live flagset.
+func (r *FlagsetRepo) UpdateExporters(ctx context.Context, id string, es []model.Exporter) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE flagsets SET exporters = $2, updated_at = NOW()
+		WHERE id = $1 AND deleted_at IS NULL`, id, es)
 	if err != nil {
 		return err
 	}

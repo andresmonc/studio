@@ -6,7 +6,7 @@ solution built on [OpenFeature](https://openfeature.dev).
 GO Feature Flag already lets you evaluate flags from a file through the relay proxy and the
 OpenFeature SDKs. The Studio adds the place where humans manage those flags: create and edit them
 in a UI, organize them by team, control who can change what, and keep a history of every change.
-Relay proxies (v1.59.0 or later) load their flagsets straight from Studio.
+Relay proxies (v1.59.2 or later) load their flagsets straight from Studio.
 
 > 🚧 **Work in progress.** Studio is under active development: features, APIs and the data model
 > can change at any time, and it is not ready for production use yet. Feedback is welcome on
@@ -70,6 +70,7 @@ pass it with `--config /path/to/config.yaml`.
 | `GOFF_STUDIO_SERVER_PORT` | `8080` | |
 | `GOFF_STUDIO_SERVER_TRUSTEDPROXIES` | (none) | CIDR ranges of your reverse proxies (client IP, forwarded scheme). |
 | `GOFF_STUDIO_SERVER_MULTICOMPANY` | `false` | Multi-tenancy. |
+| `GOFF_STUDIO_SERVER_DEFAULTTRACKEVENTS` | `true` | New flags start with `trackEvents` on. |
 | `GOFF_STUDIO_AUTH_COOKIESECURE` | `true` | Only turn off for local http development. |
 | `GOFF_STUDIO_LOG_LEVEL` / `GOFF_STUDIO_LOG_FORMAT` | `info` / `json` | |
 

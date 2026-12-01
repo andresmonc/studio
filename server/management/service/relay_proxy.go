@@ -100,6 +100,7 @@ func (s *FlagsetService) RelayProxyFlagSets(
 				Headers: map[string][]string{"Authorization": {authorization}},
 			}},
 			Notifiers:                   relayProxyNotifiers(fs.Notifiers),
+			Exporters:                   relayProxyExporters(fs.Exporters),
 			EvaluationContextEnrichment: fs.EvaluationContextEnrichment,
 			RelayProxySettings:          fs.RelayProxySettings,
 		})
@@ -120,14 +121,48 @@ func relayProxyNotifiers(ns []model.Notifier) []model.RelayProxyNotifier {
 		if !n.Enabled {
 			continue
 		}
-		rn := model.RelayProxyNotifier{Kind: n.Kind, WebhookURL: n.WebhookURL, EndpointURL: n.EndpointURL, Secret: n.Secret}
-		if len(n.Headers) > 0 {
-			rn.Headers = make(map[string][]string, len(n.Headers))
-			for k, v := range n.Headers {
-				rn.Headers[k] = []string{v}
-			}
+		out = append(out, model.RelayProxyNotifier{Kind: n.Kind, WebhookURL: n.WebhookURL, EndpointURL: n.EndpointURL,
+			Secret: n.Secret, Headers: headerLists(n.Headers)})
+	}
+	return out
+}
+
+// relayProxyExporters keeps the enabled exporters, in the relay proxy's shape.
+func relayProxyExporters(es []model.Exporter) []model.RelayProxyExporter {
+	var out []model.RelayProxyExporter
+	for _, e := range es {
+		if !e.Enabled {
+			continue
 		}
-		out = append(out, rn)
+		re := model.RelayProxyExporter{
+			Kind: e.Kind, EventType: e.EventType, FlushInterval: e.FlushInterval, MaxEventInMemory: e.MaxEventInMemory,
+			OutputDir: e.OutputDir, Format: e.Format, Filename: e.Filename, CsvTemplate: e.CsvTemplate,
+			ParquetCompressionCodec: e.ParquetCompressionCodec, Bucket: e.Bucket, Path: e.Path, Container: e.Container,
+			AccountName: e.AccountName, AccountKey: e.AccountKey, EndpointURL: e.EndpointURL, Secret: e.Secret,
+			Headers: headerLists(e.Headers), Meta: e.Meta, QueueURL: e.QueueURL, LogFormat: e.LogFormat,
+			StreamArn: e.StreamArn, StreamName: e.StreamName,
+			Topic: e.Topic, ProjectID: e.ProjectID, DatasetID: e.DatasetID, TableName: e.TableName,
+			GoogleCredentials: e.GoogleCredentials, AutoMigrate: e.AutoMigrate, TracerName: e.TracerName,
+		}
+		// The relay proxy reads a kafka exporter's topic from its kafka block.
+		if e.Kind == model.ExporterKafka {
+			re.Topic = ""
+			re.Kafka = &model.RelayProxyKafkaConf{Topic: e.Topic, Addresses: e.Addresses}
+		}
+		out = append(out, re)
+	}
+	return out
+}
+
+// headerLists gives each header its one value as a list, as the relay proxy
+// expects; nil when there are none so the key is left out.
+func headerLists(h map[string]string) map[string][]string {
+	if len(h) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(h))
+	for k, v := range h {
+		out[k] = []string{v}
 	}
 	return out
 }

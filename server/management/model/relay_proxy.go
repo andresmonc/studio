@@ -44,6 +44,7 @@ type RelayProxyFlagSet struct {
 	FileFormat string                `json:"fileFormat"`
 	Retrievers []RelayProxyRetriever `json:"retrievers"`
 	Notifiers  []RelayProxyNotifier  `json:"notifiers,omitempty"`
+	Exporters  []RelayProxyExporter  `json:"exporters,omitempty"`
 	// EvaluationContextEnrichment is a JSON object, or absent when unset.
 	EvaluationContextEnrichment json.RawMessage `json:"evaluationContextEnrichment,omitempty" swaggertype:"object"` //nolint:lll // struct tags cannot be wrapped
 	RelayProxySettings
@@ -65,4 +66,46 @@ type RelayProxyNotifier struct {
 	EndpointURL string              `json:"endpointUrl,omitempty"`
 	Secret      string              `json:"secret,omitempty"`
 	Headers     map[string][]string `json:"headers,omitempty"`
+}
+
+// RelayProxyExporter is an exporter under the relay proxy's ExporterConf names
+// (go-feature-flag cmd/relayproxy/config/exporter.go): unlike Exporter, its
+// headers hold a list of values and kafka settings are nested.
+type RelayProxyExporter struct {
+	Kind                    ExporterKind         `json:"kind"`
+	EventType               string               `json:"eventType,omitempty"`
+	FlushInterval           int64                `json:"flushInterval,omitempty"`
+	MaxEventInMemory        int64                `json:"maxEventInMemory,omitempty"`
+	OutputDir               string               `json:"outputDir,omitempty"`
+	Format                  string               `json:"format,omitempty"`
+	Filename                string               `json:"filename,omitempty"`
+	CsvTemplate             string               `json:"csvTemplate,omitempty"`
+	ParquetCompressionCodec string               `json:"parquetCompressionCodec,omitempty"`
+	Bucket                  string               `json:"bucket,omitempty"`
+	Path                    string               `json:"path,omitempty"`
+	Container               string               `json:"container,omitempty"`
+	AccountName             string               `json:"accountName,omitempty"`
+	AccountKey              string               `json:"accountKey,omitempty"`
+	EndpointURL             string               `json:"endpointUrl,omitempty"`
+	Secret                  string               `json:"secret,omitempty"`
+	Headers                 map[string][]string  `json:"headers,omitempty"`
+	Meta                    map[string]string    `json:"meta,omitempty"`
+	QueueURL                string               `json:"queueUrl,omitempty"`
+	LogFormat               string               `json:"logFormat,omitempty"`
+	StreamArn               string               `json:"streamArn,omitempty"`
+	StreamName              string               `json:"streamName,omitempty"`
+	Topic                   string               `json:"topic,omitempty"`
+	Kafka                   *RelayProxyKafkaConf `json:"kafka,omitempty"`
+	ProjectID               string               `json:"projectID,omitempty"`
+	DatasetID               string               `json:"datasetID,omitempty"`
+	TableName               string               `json:"tableName,omitempty"`
+	GoogleCredentials       string               `json:"googleCredentials,omitempty"`
+	AutoMigrate             bool                 `json:"autoMigrate,omitempty"`
+	TracerName              string               `json:"tracerName,omitempty"`
+}
+
+// RelayProxyKafkaConf is the kafka block of a kafka exporter.
+type RelayProxyKafkaConf struct {
+	Topic     string   `json:"topic"`
+	Addresses []string `json:"addresses"`
 }
