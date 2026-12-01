@@ -317,6 +317,16 @@ func TestFlagsetRepoListForRelayProxy(t *testing.T) {
 	assert.ErrorIs(t, repo.UpdateNotifiers(ctx, deleted.ID, notifiers), repository.ErrNotFound)
 	_, err = repo.GetNotifiers(ctx, deleted.ID)
 	assert.ErrorIs(t, err, repository.ErrNotFound)
+	exporters := []model.Exporter{{
+		Name: "e", Kind: model.ExporterKafka, Enabled: true, Topic: "evaluations", Addresses: []string{"kafka:9092"},
+	}}
+	require.NoError(t, repo.UpdateExporters(ctx, dev.ID, exporters))
+	stored, err := repo.GetExporters(ctx, dev.ID)
+	require.NoError(t, err)
+	assert.Equal(t, exporters, stored)
+	assert.ErrorIs(t, repo.UpdateExporters(ctx, deleted.ID, exporters), repository.ErrNotFound)
+	_, err = repo.GetExporters(ctx, deleted.ID)
+	assert.ErrorIs(t, err, repository.ErrNotFound)
 	otherTeam := testutil.SeedTeam(t, db, testutil.SeedCompany(t, db, "Other").ID, "Platform")
 	_ = testutil.SeedFlagset(t, db, otherTeam.ID, "other")
 
@@ -328,15 +338,16 @@ func TestFlagsetRepoListForRelayProxy(t *testing.T) {
 	defaults := model.RelayProxySettings{PollingInterval: 60000}
 	assert.Equal(t, []model.RelayProxyFlagset{
 		{ID: keyless.ID, Name: "empty", APIKeys: []string{}, RelayProxySettings: defaults,
-			Notifiers: []model.Notifier{}},
+			Notifiers: []model.Notifier{}, Exporters: []model.Exporter{}},
 		{
 			ID: prod.ID, Name: "prod", APIKeys: []string{"goff_first", "goff_second"},
-			RelayProxySettings: defaults, Notifiers: []model.Notifier{},
+			RelayProxySettings: defaults, Notifiers: []model.Notifier{}, Exporters: []model.Exporter{},
 		},
 		{
 			ID: dev.ID, Name: "dev", APIKeys: []string{"goff_dev"},
 			RelayProxySettings: model.RelayProxySettings{PollingInterval: 5000, Environment: "development"},
 			Notifiers:          notifiers,
+			Exporters:          exporters,
 		},
 	}, got, "live flagsets of this company only, ordered by team then name, keys oldest first")
 

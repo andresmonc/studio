@@ -191,6 +191,8 @@ func TestQueryErrors(t *testing.T) {
 		{"FlagsetRepo.FlagsForRelayProxy", func() error { return errOf(flagsets.FlagsForRelayProxy(ctx, id, id)) }},
 		{"FlagsetRepo.GetNotifiers", func() error { return errOf(flagsets.GetNotifiers(ctx, id)) }},
 		{"FlagsetRepo.UpdateNotifiers", func() error { return flagsets.UpdateNotifiers(ctx, id, []model.Notifier{}) }},
+		{"FlagsetRepo.GetExporters", func() error { return errOf(flagsets.GetExporters(ctx, id)) }},
+		{"FlagsetRepo.UpdateExporters", func() error { return flagsets.UpdateExporters(ctx, id, []model.Exporter{}) }},
 		{"FlagRepo.GetByID", func() error { return errOf(flags.GetByID(ctx, id)) }},
 		{"FlagRepo.ListByFlagset", func() error { return errOf2(flags.ListByFlagset(ctx, id, model.FlagFilters{})) }},
 		{"FlagRepo.ListByTeam", func() error { return errOf2(flags.ListByTeam(ctx, id, model.TeamFlagFilters{})) }},

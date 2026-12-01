@@ -9,8 +9,7 @@ Known follow-ups, most important first. Each item is tagged with the area it tou
 
 ## P0 — Security holes and deploy blockers
 
-- [ ] **[Relay proxy] Accept empty remote flagset configurations upstream before relying on final-key revocation.** Studio returns `{"flagSets":[]}` when the last keyed flagset is removed or its last key is revoked. GO Feature Flag v1.59.0 and the reviewed latest image reject that document and retain the previous flagset and API keys, allowing cached flag evaluations with a revoked key. Add upstream support for empty Studio mode that clears running clients/key mappings, then cover last-key and last-flagset removal in Studio's real relay-proxy integration test and require the fixed relay version.
-- [ ] **[Relay proxy] Apply API-key revocations independently of pending settings changes upstream.** After a settings/notifier edit, the relay proxy rejects updates to that flagset's API keys as part of the unsupported settings change, so revoked keys remain usable until restart. Fix upstream reconciliation to update key routing while retaining startup settings; add an integration regression and require the fixed version. Studio's notices now document the limitation; restart affected relay proxies before relying on revocation.
+_Nothing open._
 
 ## P1 — Correctness bugs
 
@@ -22,6 +21,7 @@ _Nothing open._
 - [ ] **[WebUI] Fix the dialog/button a11y warnings seen in tests.** `flag-detail-history-tab.tsx` nests the Revert `<Button>` inside the row's `<button>` (invalid HTML, React warns); make the row a `div role="button"` or move Revert out. `flag-wizard.tsx` has no `DialogTitle` (wrap the "New flag" heading) and the "Generate API key" dialog in `settings-api-keys-tab.tsx` has no `DialogDescription`; Radix warns about both.
 
 - [ ] **[WebUI] Fix the unused query-builder editors before a field needs them.** In `components/react-querybuilder-shadcn-ui/`: the radio branch of `ShadcnUiValueEditor.tsx` renders `<Label>Default</Label>` for every option instead of `v.label`, and uses `id={v.name}` (duplicate ids across rules); `ShadcnUiValueSelector` with `multiple` only reads a comma-separated string but writes back `MultiSelect`'s `string[]`, so after the first toggle the selection is lost (join on the way out or accept arrays on the way in); and it never passes `disabled` to `MultiSelect`, which has no such prop, so read-only rules stay editable. No field uses radio or multiselect today; the tests record the current behaviour.
+- [ ] **[Exporters] Let a Kafka exporter authenticate.** `model.Exporter` only carries the Kafka `topic` and `addresses`, so the relay proxy can't reach a broker that needs SASL or TLS (most managed Kafka): the relay proxy takes those in `kafka.config`, a raw Sarama config. Add the few settings people need (`net.sasl.enable`, `mechanism`, `user`, `password`, `net.tls.enable`) as exporter fields sent under `kafka.config`, rather than a free-form object.
 
 ## P3 — Nice to have or blocked
 
