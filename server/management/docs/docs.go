@@ -2259,6 +2259,150 @@ const docTemplate = `{
                 }
             }
         },
+        "/flagsets/{id}/exporters": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "flagsets"
+                ],
+                "summary": "List the relay proxy exporters of a flagset (team editor: they can hold secrets and credentials)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "flagset id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/model.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/model.Exporter"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "no valid session",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "not found, or a malformed id",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "flagsets"
+                ],
+                "summary": "Replace the relay proxy exporters of a flagset (team admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "flagset id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "the whole exporter list",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/model.ReplaceExportersRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/model.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/model.Exporter"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "invalid body or exporter, or exporters missing",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "no valid session",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "body larger than 256 KiB",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/flagsets/{id}/notifiers": {
             "get": {
                 "produces": [
@@ -2371,7 +2515,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "invalid body or notifier, or notifiers missing",
                         "schema": {
                             "$ref": "#/definitions/model.APIResponse"
                         }
@@ -3948,6 +4092,189 @@ const docTemplate = `{
                 }
             }
         },
+        "model.Exporter": {
+            "type": "object",
+            "properties": {
+                "accountKey": {
+                    "type": "string"
+                },
+                "accountName": {
+                    "type": "string"
+                },
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "autoMigrate": {
+                    "type": "boolean"
+                },
+                "bucket": {
+                    "description": "s3 and googleStorage (Bucket), azureBlobStorage (Container, AccountName,\nAccountKey); Path is the folder inside any of the three.",
+                    "type": "string"
+                },
+                "container": {
+                    "type": "string"
+                },
+                "csvTemplate": {
+                    "type": "string"
+                },
+                "datasetId": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "endpointUrl": {
+                    "description": "webhook (EndpointURL, Secret, Headers, Meta) and sqs (QueueURL)",
+                    "type": "string"
+                },
+                "eventType": {
+                    "description": "Every kind for EventType; the bulk kinds (file, s3, googleStorage,\nazureBlobStorage, webhook, bigquery) for FlushInterval and\nMaxEventInMemory, as the others send each event at once. Empty or 0\nkeeps the relay proxy's default (feature events,\nflushed every minute or every 100000 events).\nEventType \"tracking\" exports the events applications record with the\nOpenFeature Tracking API instead of flag evaluations (\"feature\").",
+                    "type": "string",
+                    "enum": [
+                        "feature",
+                        "tracking"
+                    ]
+                },
+                "filename": {
+                    "type": "string"
+                },
+                "flushInterval": {
+                    "description": "FlushInterval is in milliseconds.",
+                    "type": "integer",
+                    "example": 60000
+                },
+                "format": {
+                    "description": "file, s3, googleStorage and azureBlobStorage: the files written.\nCsvTemplate keeps its line breaks: the relay proxy writes it as is.",
+                    "type": "string",
+                    "enum": [
+                        "json",
+                        "csv",
+                        "parquet"
+                    ]
+                },
+                "googleCredentials": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "kind": {
+                    "enum": [
+                        "file",
+                        "s3",
+                        "googleStorage",
+                        "azureBlobStorage",
+                        "webhook",
+                        "log",
+                        "kinesis",
+                        "sqs",
+                        "kafka",
+                        "pubsub",
+                        "bigquery",
+                        "opentelemetry"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/model.ExporterKind"
+                        }
+                    ]
+                },
+                "logFormat": {
+                    "description": "log",
+                    "type": "string"
+                },
+                "maxEventInMemory": {
+                    "type": "integer",
+                    "example": 100000
+                },
+                "meta": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Data lake"
+                },
+                "outputDir": {
+                    "description": "file",
+                    "type": "string"
+                },
+                "parquetCompressionCodec": {
+                    "type": "string",
+                    "example": "SNAPPY"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "projectId": {
+                    "description": "bigquery; GoogleCredentials is the JSON key of a Google service account.\nNo other Google credential type is accepted: workload identity,\nimpersonation and user credentials would make the relay proxy read files\nor call URLs named in the document. Leave it empty to use the Google\nidentity of the relay proxy's environment instead.",
+                    "type": "string"
+                },
+                "queueUrl": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "streamArn": {
+                    "description": "kinesis: one of the two",
+                    "type": "string"
+                },
+                "streamName": {
+                    "type": "string"
+                },
+                "tableName": {
+                    "type": "string"
+                },
+                "topic": {
+                    "description": "kafka (Topic, Addresses) and pubsub (ProjectID, Topic)",
+                    "type": "string"
+                },
+                "tracerName": {
+                    "description": "opentelemetry",
+                    "type": "string"
+                }
+            }
+        },
+        "model.ExporterKind": {
+            "type": "string",
+            "enum": [
+                "file",
+                "s3",
+                "googleStorage",
+                "azureBlobStorage",
+                "webhook",
+                "log",
+                "kinesis",
+                "sqs",
+                "kafka",
+                "pubsub",
+                "bigquery",
+                "opentelemetry"
+            ],
+            "x-enum-varnames": [
+                "ExporterFile",
+                "ExporterS3",
+                "ExporterGoogleStorage",
+                "ExporterAzureBlobStorage",
+                "ExporterWebhook",
+                "ExporterLog",
+                "ExporterKinesis",
+                "ExporterSQS",
+                "ExporterKafka",
+                "ExporterPubSub",
+                "ExporterBigQuery",
+                "ExporterOpenTelemetry"
+            ]
+        },
         "model.Flag": {
             "type": "object",
             "properties": {
@@ -4381,6 +4708,110 @@ const docTemplate = `{
                 }
             }
         },
+        "model.RelayProxyExporter": {
+            "type": "object",
+            "properties": {
+                "accountKey": {
+                    "type": "string"
+                },
+                "accountName": {
+                    "type": "string"
+                },
+                "autoMigrate": {
+                    "type": "boolean"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "container": {
+                    "type": "string"
+                },
+                "csvTemplate": {
+                    "type": "string"
+                },
+                "datasetID": {
+                    "type": "string"
+                },
+                "endpointUrl": {
+                    "type": "string"
+                },
+                "eventType": {
+                    "type": "string"
+                },
+                "filename": {
+                    "type": "string"
+                },
+                "flushInterval": {
+                    "type": "integer"
+                },
+                "format": {
+                    "type": "string"
+                },
+                "googleCredentials": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "kafka": {
+                    "$ref": "#/definitions/model.RelayProxyKafkaConf"
+                },
+                "kind": {
+                    "$ref": "#/definitions/model.ExporterKind"
+                },
+                "logFormat": {
+                    "type": "string"
+                },
+                "maxEventInMemory": {
+                    "type": "integer"
+                },
+                "meta": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "outputDir": {
+                    "type": "string"
+                },
+                "parquetCompressionCodec": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "projectID": {
+                    "type": "string"
+                },
+                "queueUrl": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "streamArn": {
+                    "type": "string"
+                },
+                "streamName": {
+                    "type": "string"
+                },
+                "tableName": {
+                    "type": "string"
+                },
+                "topic": {
+                    "type": "string"
+                },
+                "tracerName": {
+                    "type": "string"
+                }
+            }
+        },
         "model.RelayProxyFile": {
             "type": "object",
             "properties": {
@@ -4415,6 +4846,12 @@ const docTemplate = `{
                     "description": "EvaluationContextEnrichment is a JSON object, or absent when unset.",
                     "type": "object"
                 },
+                "exporters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.RelayProxyExporter"
+                    }
+                },
                 "fileFormat": {
                     "type": "string"
                 },
@@ -4440,6 +4877,20 @@ const docTemplate = `{
                 },
                 "startWithRetrieverError": {
                     "type": "boolean"
+                }
+            }
+        },
+        "model.RelayProxyKafkaConf": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "topic": {
+                    "type": "string"
                 }
             }
         },
@@ -4511,8 +4962,25 @@ const docTemplate = `{
                 }
             }
         },
+        "model.ReplaceExportersRequest": {
+            "type": "object",
+            "required": [
+                "exporters"
+            ],
+            "properties": {
+                "exporters": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.Exporter"
+                    }
+                }
+            }
+        },
         "model.ReplaceNotifiersRequest": {
             "type": "object",
+            "required": [
+                "notifiers"
+            ],
             "properties": {
                 "notifiers": {
                     "type": "array",
