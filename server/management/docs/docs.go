@@ -3987,6 +3987,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "initial rollout"
                 },
+                "disabled": {
+                    "description": "Disabled creates the flag off in the same transaction, so it is never\nserved enabled, not even between two requests.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "name": {
                     "type": "string",
                     "example": "new-checkout"
