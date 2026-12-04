@@ -38,17 +38,23 @@ func TestValidateFlagName(t *testing.T) {
 	}
 }
 
-func TestValidateFlagPayload(t *testing.T) {
+// flagPayloadCase: field is the expected error field ("" means valid) and msg a
+// substring of its message, so each case pins the rule that fired.
+type flagPayloadCase struct {
+	name  string
+	dto   coredto.DTO
+	field string
+	msg   string
+}
+
+// flagPayloadCases is shared by TestValidateFlagPayload and the fuzz seed corpus.
+func flagPayloadCases() []flagPayloadCase {
 	twoVars := map[string]*any{
 		"on":  any3(true),
 		"off": any3(false),
 	}
 	stringVars := map[string]*any{"on": any3("a"), "off": any3("b")}
 	defaultRule := &flag.Rule{VariationResult: new("on")}
-	day := func(d int) *time.Time {
-		t := time.Date(2030, time.January, d, 0, 0, 0, 0, time.UTC)
-		return &t
-	}
 	progressive := func(initial, end *flag.ProgressiveRolloutStep) coredto.DTO {
 		return coredto.DTO{
 			Variations:  &twoVars,
@@ -64,14 +70,7 @@ func TestValidateFlagPayload(t *testing.T) {
 	longQuery := "b" + strings.Repeat(".b", maxQueryLen/2) + ` eq "x"`
 	reduceQuery := `{"==":[{"reduce":[{"var":"arr"},{"cat":[{"var":"accumulator"},{"var":"current"}]},""]},"nomatch"]}`
 
-	// field is the expected error field ("" means valid) and msg a substring of
-	// its message, so each case pins the rule that fired.
-	tests := []struct {
-		name  string
-		dto   coredto.DTO
-		field string
-		msg   string
-	}{
+	return []flagPayloadCase{
 		{
 			name: "valid minimal",
 			dto:  coredto.DTO{Variations: &twoVars, DefaultRule: defaultRule},
@@ -324,9 +323,11 @@ func TestValidateFlagPayload(t *testing.T) {
 			field: "payload.scheduledRollout[0]", msg: "all variations should have the same type",
 		},
 		{
-			name: "scheduled step disables the flag and starts an experimentation",
+			name: "scheduled step disables the flag, starts an experimentation and sets trackEvents and version",
 			dto: scheduled(defaultRule, step(day(1), flag.InternalFlag{
 				Disable:         new(true),
+				TrackEvents:     new(false),
+				Version:         new("2"),
 				Experimentation: &flag.ExperimentationRollout{Start: day(3), End: day(4)},
 			})),
 		},
@@ -364,38 +365,58 @@ func TestValidateFlagPayload(t *testing.T) {
 		},
 		{
 			name: "scheduled step edits a rule added by an earlier step",
-			dto: coredto.DTO{
-				Variations: &twoVars, DefaultRule: defaultRule,
-				Scheduled: &[]flag.ScheduledStep{
-					step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{
-						{Name: new("beta"), Query: new(`beta eq true`), VariationResult: new("on")},
-					}}),
-					step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{{Name: new("beta"), VariationResult: new("off")}}}),
-				},
-			},
-		},
-		{
-			name: "scheduled steps apply oldest first whatever their declared order",
-			dto: coredto.DTO{
-				Variations: &twoVars, DefaultRule: defaultRule,
-				Scheduled: &[]flag.ScheduledStep{
-					step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{{Name: new("beta"), VariationResult: new("off")}}}),
-					step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{
-						{Name: new("beta"), Query: new(`beta eq true`), VariationResult: new("on")},
-					}}),
-				},
-			},
-		},
-		{
-			name: "scheduled step changes trackEvents",
-			dto:  scheduled(defaultRule, step(day(1), flag.InternalFlag{TrackEvents: new(false)})),
-		},
-		{
-			name: "scheduled step edits a rule no earlier step added",
 			dto: scheduled(defaultRule,
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{
+					{Name: new("beta"), Query: new(`beta eq true`), VariationResult: new("on")},
+				}}),
 				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{{Name: new("beta"), VariationResult: new("off")}}}),
 			),
-			field: "payload.scheduledRollout[0].targeting[0].query", msg: "query is required",
+		},
+		{
+			name: "scheduled step percentages merge into an earlier step's rule",
+			dto: scheduled(defaultRule,
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name: new("beta"), Query: new(`beta eq true`),
+					Percentages: &map[string]float64{"on": 50, "off": 50},
+				}}}),
+				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{
+					{Name: new("beta"), Percentages: &map[string]float64{"on": 80}},
+				}}),
+			),
+			field: "payload.scheduledRollout[1].targeting[0].percentage", msg: "must sum to 100, got 130.00",
+		},
+		{
+			name: "scheduled step edits a rule an earlier step left with an incomplete progressive rollout",
+			dto: scheduled(defaultRule,
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name: new("beta"), Query: new(`beta eq true`), ProgressiveRollout: &flag.ProgressiveRollout{},
+				}}}),
+				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name:               new("beta"),
+					ProgressiveRollout: &flag.ProgressiveRollout{Initial: &flag.ProgressiveRolloutStep{Variation: new("off")}},
+				}}}),
+			),
+			field: "payload.scheduledRollout[1]", msg: "cannot be applied",
+		},
+		{
+			name: "scheduled step merges never leak into another step's validation",
+			dto: scheduled(&flag.Rule{VariationResult: new("off")},
+				step(day(2), flag.InternalFlag{Rules: &[]flag.Rule{
+					{Name: new("beta"), Percentages: &map[string]float64{"off": 50}},
+				}}),
+				step(day(1), flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name: new("beta"), Query: new(`a eq 1`),
+					Percentages: &map[string]float64{"on": 50, "off": 60},
+				}}}),
+			),
+			field: "payload.scheduledRollout[1].targeting[0].percentage", msg: "must sum to 100, got 110.00",
+		},
+		{
+			name: "scheduled steps declared out of date order apply by date",
+			dto: scheduled(&flag.Rule{Percentages: &map[string]float64{"on": 50, "off": 50}},
+				step(day(2), flag.InternalFlag{DefaultRule: &flag.Rule{Percentages: &map[string]float64{"on": 100, "off": -1}}}),
+				step(day(1), flag.InternalFlag{DefaultRule: &flag.Rule{Percentages: &map[string]float64{"off": 50}}}),
+			),
 		},
 		{
 			name: "scheduled step adds a third boolean variation",
@@ -425,7 +446,10 @@ func TestValidateFlagPayload(t *testing.T) {
 			field: "payload.disable", msg: "use the flag's disabled state",
 		},
 	}
-	for _, tt := range tests {
+}
+
+func TestValidateFlagPayload(t *testing.T) {
+	for _, tt := range flagPayloadCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			errs := ValidateFlagPayload(tt.dto)
 			if tt.field == "" {
@@ -439,7 +463,96 @@ func TestValidateFlagPayload(t *testing.T) {
 	}
 }
 
+func FuzzValidateFlagPayload(f *testing.F) {
+	for _, tt := range flagPayloadCases() {
+		seed, err := json.Marshal(tt.dto)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		dto, err := ParseFlagPayload(raw)
+		if err != nil {
+			return
+		}
+		before, err := json.Marshal(dto)
+		if err != nil {
+			return
+		}
+		errs := ValidateFlagPayload(dto)
+		after, _ := json.Marshal(dto)
+		assert.JSONEq(t, string(before), string(after), "ValidateFlagPayload must not mutate its input")
+		if len(errs) > 0 {
+			return
+		}
+		reparsed, err := ParseFlagPayload(after)
+		if assert.NoError(t, err, "a valid payload must round-trip") {
+			assert.Empty(t, ValidateFlagPayload(reparsed), "a valid payload must stay valid once round-tripped")
+		}
+	})
+}
+
+func TestFlagAt(t *testing.T) {
+	// Two steps editing the same rule, so a merge that aliases the input's step
+	// rules shows up as a mutated input.
+	authored := func() flag.InternalFlag {
+		return flag.InternalFlag{
+			Variations:  &map[string]*any{"on": any3(true), "off": any3(false)},
+			DefaultRule: &flag.Rule{VariationResult: new("on")},
+			TrackEvents: new(true),
+			Version:     new("1"),
+			Scheduled: &[]flag.ScheduledStep{
+				{Date: day(3), InternalFlag: flag.InternalFlag{
+					TrackEvents: new(false), Version: new("2"),
+					Rules: &[]flag.Rule{{Name: new("beta"), Percentages: &map[string]float64{"off": 50}}},
+				}},
+				{Date: day(2), InternalFlag: flag.InternalFlag{Rules: &[]flag.Rule{{
+					Name: new("beta"), Query: new(`a eq 1`), Percentages: &map[string]float64{"on": 50, "off": 60},
+				}}}},
+			},
+		}
+	}
+	tests := []struct {
+		name            string
+		date            *time.Time
+		wantTrackEvents bool
+		wantVersion     string
+		wantPercentages map[string]float64
+	}{
+		{name: "before any step", date: day(1), wantTrackEvents: true, wantVersion: "1"},
+		{
+			name: "step not yet due", date: day(2), wantTrackEvents: true, wantVersion: "1",
+			wantPercentages: map[string]float64{"on": 50, "off": 60},
+		},
+		{
+			name: "due steps apply by date", date: day(3), wantTrackEvents: false, wantVersion: "2",
+			wantPercentages: map[string]float64{"on": 50, "off": 50},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := authored()
+			at, err := flagAt(f, *tt.date)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.wantTrackEvents, at.IsTrackEvents())
+			assert.Equal(t, tt.wantVersion, at.GetVersion())
+			if tt.wantPercentages == nil {
+				assert.Empty(t, at.GetRules())
+			} else if assert.Len(t, at.GetRules(), 1) {
+				assert.Equal(t, tt.wantPercentages, at.GetRules()[0].GetPercentages())
+			}
+			assert.Equal(t, authored(), f, "flagAt must not mutate its input")
+		})
+	}
+}
+
 func any3(v any) *any { return &v }
+
+func day(d int) *time.Time {
+	t := time.Date(2030, time.January, d, 0, 0, 0, 0, time.UTC)
+	return &t
+}
 
 func withRules(vars map[string]*any, def *flag.Rule, queries ...string) coredto.DTO {
 	rules := make([]flag.Rule, len(queries))
@@ -831,24 +944,4 @@ func TestValidateFlagTags(t *testing.T) {
 			assert.Equal(t, tt.wantErr, len(errs) > 0, "errors: %+v", errs)
 		})
 	}
-}
-
-// FuzzValidateFlagPayload: any parsable payload, scheduled steps included,
-// validates without panicking.
-func FuzzValidateFlagPayload(f *testing.F) {
-	for _, seed := range []string{
-		`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`,
-		`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"scheduledRollout":[{"date":"2026-01-02T00:00:00Z","disable":true},{"date":"2026-01-01T00:00:00Z","targeting":[{"name":"r","query":"a eq 1","variation":"off"}]}]}`,
-		`{"variations":{"on":true,"off":false},"defaultRule":{"percentage":{"on":50,"off":50}},"scheduledRollout":[{"defaultRule":{"percentage":{"on":-1}}},{"date":"2026-01-01T00:00:00Z"}]}`,
-		`{"scheduledRollout":[{"date":"2026-01-01T00:00:00Z","variations":{"x":1}}]}`,
-	} {
-		f.Add(seed)
-	}
-	f.Fuzz(func(_ *testing.T, raw string) {
-		p, err := ParseFlagPayload(json.RawMessage(raw))
-		if err != nil {
-			return
-		}
-		_ = ValidateFlagPayload(p)
-	})
 }
